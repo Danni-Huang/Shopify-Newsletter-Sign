@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shopify Newsletter Signup</title>
+  <style>
+    .newsletter-block { max-width: 480px; margin: 1rem 0; }
+    .newsletter-field { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .75rem; }
+    .newsletter-error { color: #b00020; font-size: .9rem; display: none; }
+    .newsletter-success { background: #e6ffed; border: 1px solid #8fd18f; padding: .75rem; margin-bottom: .5rem; display:none; }
+    .hp { position: absolute; left: -9999px; top: -9999px; height:1px; width:1px; overflow:hidden; }
+    .visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+  </style>
+</head>
+<body>
+
+<div class="newsletter-block" id="newsletter-block">
+  <div class="newsletter-success" id="newsletter-success" role="status" aria-live="polite">
+    Thanks — you’ve been subscribed! Check your inbox to confirm if double opt-in is enabled.
+  </div>
+
+  <form id="newsletter-form"
+        class="newsletter-form"
+        method="POST"
+        action="/apps/newsletter/subscribe"
+        novalidate
+        aria-labelledby="newsletter-heading"
+        data-endpoint="/apps/newsletter/subscribe">
+
+    <h3 id="newsletter-heading">Join our newsletter</h3>
+
+    <!-- Honeypot: hidden from users but visible to bots -->
+    <label class="hp" for="hp_name">Leave this field blank</label>
+    <input id="hp_name" name="hp_name" type="text" class="hp" autocomplete="off" tabindex="-1" />
+
+    <div class="newsletter-field">
+      <label for="first_name">First name</label>
+      <input id="first_name" name="first_name" type="text" autocomplete="given-name" inputmode="text" aria-required="true" required />
+      <span class="newsletter-error" id="err_first_name"></span>
+    </div>
+
+    <div class="newsletter-field">
+      <label for="last_name">Last name</label>
+      <input id="last_name" name="last_name" type="text" autocomplete="family-name" inputmode="text" aria-required="true" required />
+      <span class="newsletter-error" id="err_last_name"></span>
+    </div>
+
+    <div class="newsletter-field">
+      <label for="email">Email address</label>
+      <input id="email" name="email" type="email" autocomplete="email" aria-required="true" required />
+      <span class="newsletter-error" id="err_email"></span>
+    </div>
+
+    <div class="newsletter-field">
+      <fieldset>
+        <legend class="visually-hidden">Marketing consent</legend>
+        <label for="accepts_marketing">
+          <input id="accepts_marketing" name="accepts_marketing" type="checkbox" value="true" required aria-required="true" />
+          I agree to receive marketing emails from the store.
+        </label>
+        <span class="newsletter-error" id="err_accepts_marketing"></span>
+      </fieldset>
+    </div>
+
+    <!-- Optional tags: You can switch this to a hidden input or a visible text input for user-provided tags -->
+    <div class="newsletter-field">
+      <label for="tags">Tags (optional)</label>
+      <input id="tags" name="tags" type="text" placeholder="e.g. VIP, winter-sale" aria-describedby="tags-help" />
+      <small id="tags-help">Comma-separated tags to attach to the subscriber (optional)</small>
+    </div>
+
+    <!-- Inline server-errors container -->
+    <div id="server-errors" class="newsletter-error" aria-live="assertive"></div>
+
+    <button type="submit" id="newsletter-submit">Subscribe</button>
+
+    <!-- Non-JS fallback explanation for double opt-in: server should handle redirection -->
+    <noscript>
+      <p class="visually-hidden">JavaScript is disabled — the form will submit via a normal POST. Make sure your server returns a visible confirmation page or redirects to a page containing <code>#newsletter-success</code>.</p>
+    </noscript>
+  </form>
+</div>
+
+<script>
+(function(){
+  const form = document.getElementById('newsletter-form');
+  const successBox = document.getElementById('newsletter-success');
+  const serverErrors = document.getElementById('server-errors');
+
+  function showError(elId, msg){
+    const el = document.getElementById(elId);
+    if(!el) return;
+    el.textContent = msg;
+    el.style.display = msg ? 'block' : 'none';
+  }
+
+  function clearErrors(){
+    ['err_first_name','err_last_name','err_email','err_accepts_marketing'].forEach(id=>showError(id,''));
+    serverErrors.textContent = '';
+    serverErrors.style.display = 'none';
+  }
+
+  function clientValidate(formData){
+    const errors = {};
+    if(!formData.get('first_name') || !formData.get('first_name').trim()) errors.first_name = 'Please enter your first name.';
+    if(!formData.get('last_name') || !formData.get('last_name').trim()) errors.last_name = 'Please enter your last name.';
+    const email = formData.get('email') || '';
+    // simple email check
+    if(!email.trim()) errors.email = 'Please enter your email.';
+    else if(!/^\S+@\S+\.\S+$/.test(email)) errors.email = 'Please enter a valid email address.';
+    if(!formData.get('accepts_marketing')) errors.accepts_marketing = 'You must agree to receive marketing.';
+    return errors;
+  }
+
+  async function handleSubmit(e){
+    e.preventDefault();
+    clearErrors();
+
+    const fd = new FormData(form);
+
+    // Honeypot check
+    if(fd.get('hp_name')){
+      // Silently abort — this looks like a bot
+      return;
+    }
+
+    // Client-side validation
+    const validationErrors = clientValidate(fd);
+    if(Object.keys(validationErrors).length){
+      // Show inline errors
+      if(validationErrors.first_name) showError('err_first_name', validationErrors.first_name);
+      if(validationErrors.last_name) showError('err_last_name', validationErrors.last_name);
+      if(validationErrors.email) showError('err_email', validationErrors.email);
+      if(validationErrors.accepts_marketing) showError('err_accepts_marketing', validationErrors.accepts_marketing);
+      return;
+    }
+
+    // Prepare payload for server — adapt fields to your server-side expectations.
+    const payload = {
+      first_name: fd.get('first_name'),
+      last_name: fd.get('last_name'),
+      email: fd.get('email'),
+      accepts_marketing: !!fd.get('accepts_marketing'),
+      tags: fd.get('tags') || ''
+    };
+
+    const endpoint = form.getAttribute('data-endpoint') || form.action;
+
+    try{
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify(payload),
+        credentials: 'same-origin'
+      });
+
+      if(resp.ok){
+        // For double opt-in Shopify behaviour — the server should respond with a JSON { success: true }
+        const data = await resp.json().catch(()=>({ success: true }));
+        if(data && data.success){
+          successBox.style.display = 'block';
+          successBox.focus();
+          form.reset();
+          return;
+        }
+        // If server returns errors
+        if(data && data.errors){
+          // Assume { field: 'message' } shape
+          Object.keys(data.errors).forEach(k=>{
+            const map = { first_name: 'err_first_name', last_name: 'err_last_name', email: 'err_email', accepts_marketing: 'err_accepts_marketing' };
+            if(map[k]) showError(map[k], data.errors[k]);
+          });
+          if(data.message) { serverErrors.textContent = data.message; serverErrors.style.display = 'block'; }
+          return;
+        }
+
+        // Unknown success case
+        successBox.style.display = 'block';
+        successBox.focus();
+        form.reset();
+        return;
+      } else {
+        // Non-200 from server — show error and fallback to form POST if user wants
+        const text = await resp.text().catch(()=>resp.statusText);
+        serverErrors.textContent = 'Server error: ' + (text || resp.statusText);
+        serverErrors.style.display = 'block';
+      }
+    }catch(err){
+      // Network error — show message and allow normal submission fallback
+      serverErrors.textContent = 'Network error while subscribing. The form will now fall back to a normal submit.';
+      serverErrors.style.display = 'block';
+      // Optionally: allow the native form submission to proceed by removing preventDefault and using form.submit()
+      // For safety we will fallback to non-AJAX POST to the action attribute
+      setTimeout(()=>{
+        // Add a hidden input to indicate fallback
+        const fallback = document.createElement('input');
+        fallback.type = 'hidden'; fallback.name = 'fallback'; fallback.value = '1';
+        form.appendChild(fallback);
+        form.removeEventListener('submit', handleSubmit);
+        form.submit();
+      }, 600);
+    }
+  }
+
+  form.addEventListener('submit', handleSubmit);
+})();
+</script>
+
+</body>
+</html>
